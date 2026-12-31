@@ -315,7 +315,7 @@ function buildMenu() {
     {
       label: 'Start at login',
       type: 'checkbox',
-      checked: app.getLoginItemSettings().openAtLogin,
+      checked: opensAtLogin(),
       click: (item) => setLoginItem(item.checked),
     },
     { type: 'separator' },
@@ -423,14 +423,27 @@ function toggleShow(key) {
   render();
 }
 
+// Windows: start minimised to tray rather than flashing a window.
+const LOGIN_ARGS = IS_MAC ? [] : ['--hidden'];
+
+/**
+ * Windows only matches the startup entry when it is looked up with the same
+ * arguments it was saved with. The second check covers an entry the user has
+ * disabled in Task Manager.
+ */
+function opensAtLogin() {
+  const settings = app.getLoginItemSettings({ args: LOGIN_ARGS });
+  return settings.openAtLogin && (IS_MAC || settings.executableWillLaunchAtLogin);
+}
+
 function setLoginItem(enabled) {
   store.set('startAtLogin', enabled);
   app.setLoginItemSettings({
     openAtLogin: enabled,
     openAsHidden: true,
-    // Windows: start minimised to tray rather than flashing a window.
-    args: IS_MAC ? [] : ['--hidden'],
+    args: LOGIN_ARGS,
   });
+  render();
 }
 
 function signIn() {
