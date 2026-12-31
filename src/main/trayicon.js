@@ -19,6 +19,8 @@
  * "S42 W18 F7".
  */
 
+const crypto = require('crypto');
+
 // 5x7 bitmap digits. Wider than a 3x5 font and legible when scaled to fill a
 // 32px icon, which is what a 16pt slot asks for on a 2x display.
 const GLYPHS = {
@@ -32,6 +34,7 @@ const GLYPHS = {
   7: ['11111', '00001', '00010', '00100', '01000', '01000', '01000'],
   8: ['01110', '10001', '10001', '01110', '10001', '10001', '01110'],
   9: ['01110', '10001', '10001', '01111', '00001', '00010', '01100'],
+  '-': ['00000', '00000', '00000', '11111', '00000', '00000', '00000'],
   '!': ['00100', '00100', '00100', '00100', '00100', '00000', '00100'],
 };
 
@@ -108,6 +111,7 @@ class Bitmap {
 
 /** 100+ has three digits and will not fit; "!!" is unmistakable at this size. */
 function digitsFor(pct) {
+  if (pct === null) return '-';
   const n = Math.max(0, Math.min(999, Math.round(pct)));
   return n >= 100 ? '!!' : String(n);
 }
@@ -149,4 +153,18 @@ function renderBadge(pct, severity = 'normal', size = 32) {
   return { buffer: bmp.data, width: size, height: size };
 }
 
-module.exports = { renderBadge, digitsFor, COLOURS, Bitmap };
+/**
+ * A fixed identity for one badge, so Windows remembers where the user put it.
+ *
+ * Without a GUID, Electron numbers icons in creation order and never reuses a
+ * number, so a recreated badge is a new icon to Windows. The executable path is
+ * part of the hash because Windows ties the GUID of an unsigned app to its
+ * path: a constant GUID would stop the badge appearing after a move.
+ */
+function trayGuid(execPath, key) {
+  const hex = crypto.createHash('sha256').update(`${execPath.toLowerCase()}|${key}`).digest('hex');
+  // Version 8 is the UUID layout reserved for custom hashes.
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+
+module.exports = { renderBadge, digitsFor, trayGuid, COLOURS, Bitmap };

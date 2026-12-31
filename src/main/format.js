@@ -66,4 +66,18 @@ function iconState(meters, store, stale) {
   return severity(worst, warnAt, dangerAt);
 }
 
-module.exports = { macTitle, tooltip, iconState, severity, chosenMeters, STYLES, STYLE_PREVIEWS };
+/**
+ * Which meters get a Windows badge. Unlike chosenMeters there is no fallback:
+ * with nothing ticked, only the main icon remains.
+ *
+ * `current` is the badges already on screen. With no reading at all (signing
+ * in, switching workspace) they stay; a reading that lacks one removes it.
+ */
+function badgeKeys(meters, show, current) {
+  const available = meters.length ? meters.map((m) => m.key) : current;
+  return show.filter((key) => available.includes(key));
+}
+
+module.exports = {
+  macTitle, tooltip, iconState, severity, badgeKeys, STYLES, STYLE_PREVIEWS,
+};

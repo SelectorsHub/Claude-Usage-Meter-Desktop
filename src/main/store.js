@@ -6,7 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const { app } = require('electron');
 
-const SETTINGS_VERSION = 3;
+const SETTINGS_VERSION = 4;
 
 const DEFAULTS = {
   pollSeconds: 120,
@@ -16,10 +16,6 @@ const DEFAULTS = {
   // 'logo' shows the gauge glyph before the numbers, 'none' is text only.
   // Windows ignores this: its tray has no text, so it always needs an icon.
   macTrayIcon: 'logo',
-  // Windows only. 'per-meter' gives each shown meter its own numbered badge,
-  // closest to the macOS strip. 'single' shows one badge for whichever meter is
-  // closest to its limit — clearer, since badges carry no letters at 16px.
-  windowsTrayMode: 'per-meter',
   warnAt: 80,
   dangerAt: 95,
   forecastWindowMinutes: 120,
@@ -84,6 +80,13 @@ class Store {
       // The free-plan notice was very likely shown in error. Let it fire again
       // if — and only if — the account really is on a free plan.
       this.data.freeNoticeShown = false;
+      changed = true;
+    }
+    if (version < 4) {
+      // Badges are now ticked one by one. 'single' meant one badge, so keep it
+      // at one; 'per-meter' already matches `show`.
+      if (raw.windowsTrayMode === 'single') this.data.show = this.data.show.slice(0, 1);
+      delete this.data.windowsTrayMode;
       changed = true;
     }
     if (changed) this.data.settingsVersion = SETTINGS_VERSION;
