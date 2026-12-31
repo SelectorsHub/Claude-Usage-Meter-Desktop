@@ -311,7 +311,7 @@ const _load = Module._load;
 Module._load = function (request, ...rest) {
   return request === 'electron' ? electronStub : _load.call(this, request, ...rest);
 };
-const { hostAllowed, rankOrgs } = require('../src/main/fetcher');
+const { Fetcher, hostAllowed, rankOrgs } = require('../src/main/fetcher');
 Module._load = _load;
 
 test('Google OAuth popups are allowed to open in-app', () => {
@@ -407,4 +407,38 @@ test('hasUsageData agrees with the meters the UI shows', () => {
   assert.strictEqual(hasUsageData(null), false);
 });
 
-console.log(`\n${passed} passed`);
+// poll() is async, so these run after the synchronous tests above.
+(async () => {
+  console.log('\nsso');
+
+  const pollFrom = async (url, signingIn) => {
+    const loaded = [];
+    const fetcher = new Fetcher({ get: () => null, set() {} });
+    fetcher.window = {
+      isDestroyed: () => false,
+      loadURL: async (target) => { loaded.push(target); },
+      webContents: {
+        getURL: () => url,
+        executeJavaScript: async () => ({ status: 403, body: null, sample: '' }),
+      },
+    };
+    if (signingIn) fetcher.signInWindow = fetcher.window;
+    const error = await fetcher.poll().catch((err) => err);
+    return { loaded, error };
+  };
+
+  // The v1.0.4 bug: the sign-in check polled every 2s, and each poll sent the
+  // window back to claude.ai, so a company login page never got to finish.
+  const during = await pollFrom('https://company.okta.com/login', true);
+  test('polling leaves the SSO provider page alone during sign-in', () => {
+    assert.deepStrictEqual(during.loaded, []);
+    assert.match(during.error.message, /Waiting for sign-in/);
+  });
+
+  const after = await pollFrom('https://example.com/', false);
+  test('a background window that drifted off claude.ai is still brought back', () => {
+    assert.deepStrictEqual(after.loaded, ['https://claude.ai/']);
+  });
+
+  console.log(`\n${passed} passed`);
+})().catch((err) => { console.error(err); process.exit(1); });

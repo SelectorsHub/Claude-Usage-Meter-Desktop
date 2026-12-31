@@ -153,6 +153,7 @@ class Fetcher {
   constructor(store) {
     this.store = store;
     this.window = null;
+    this.signInWindow = null;
     this.orgUuid = store.get('orgUuid') || null;
     this.candidates = null;
     this.lastDiagnostic = {};
@@ -309,6 +310,9 @@ class Fetcher {
   async poll() {
     const win = await this.ensureWindow();
     if (!win.webContents.getURL().startsWith(ORIGIN)) {
+      // Company SSO signs in on the provider's own page, in this same window.
+      // Going back to claude.ai now would restart the login every time.
+      if (win === this.signInWindow) throw new Error('Waiting for sign-in to finish.');
       await win.loadURL(ORIGIN + '/');
     }
 
@@ -373,6 +377,7 @@ class Fetcher {
 
     const win = this.createWindow({ show: true });
     this.window = win;
+    this.signInWindow = win;
     await win.loadURL(ORIGIN + '/login');
     win.focus();
 
@@ -387,6 +392,7 @@ class Fetcher {
         // Validate end to end through the same path a real poll takes, so a
         // session that only half works never closes the sign-in window.
         await this.poll();
+        this.signInWindow = null;
         win.hide();
         win.setSkipTaskbar(true);
         return onDone(true);
