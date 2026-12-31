@@ -2,6 +2,7 @@
 
 const assert = require('assert');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 
 // Preflight: a missing module here produces an unreadable MODULE_NOT_FOUND
@@ -31,7 +32,9 @@ if (missing.length) {
 }
 
 
-const { extractMeters, looksLikeFreePlan, hasUsageData } = require('../src/main/parse');
+const {
+  extractMeters, looksLikeFreePlan, hasUsageData, CANONICAL_ORDER,
+} = require('../src/main/parse');
 const { History, forecast, untilReset } = require('../src/main/forecast');
 
 let passed = 0;
@@ -250,7 +253,7 @@ test('an unrecognised response is a parser failure, not a free plan', () => {
 
 console.log('tray icon');
 
-const { renderBadge, digitsFor } = require('../src/main/trayicon');
+const { renderBadge, digitsFor, trayGuid } = require('../src/main/trayicon');
 
 test('badge buffer is the right size and fully BGRA', () => {
   const { buffer, width, height } = renderBadge(42, 'normal', 32);
@@ -295,6 +298,43 @@ test('corners stay transparent so the badge looks rounded', () => {
   assert.strictEqual(buffer[3], 0, 'top-left corner should be transparent');
 });
 
+test('a badge without a reading shows a dash, not 0', () => {
+  assert.strictEqual(digitsFor(null), '-');
+  assert.notDeepStrictEqual(renderBadge(null).buffer, renderBadge(0).buffer);
+});
+
+test('badge GUIDs are stable, distinct, and follow the executable path', () => {
+  const exe = 'C:\\Apps\\Claude Usage Meter.exe';
+  const guids = CANONICAL_ORDER.map((key) => trayGuid(exe, key));
+  for (const guid of guids) {
+    assert.match(guid, /^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-a[0-9a-f]{3}-[0-9a-f]{12}$/);
+  }
+  assert.strictEqual(new Set(guids).size, guids.length);
+  assert.strictEqual(trayGuid(exe.toUpperCase(), 'session'), guids[0]);
+  assert.notStrictEqual(trayGuid('D:\\Other\\app.exe', 'session'), guids[0]);
+});
+
+console.log('badges');
+
+const { badgeKeys } = require('../src/main/format');
+const reading = (...keys) => keys.map((key) => ({ key, pct: 1 }));
+
+test('any combination of badges can be shown, including none or all', () => {
+  const all = reading(...CANONICAL_ORDER);
+  for (let mask = 0; mask < 2 ** CANONICAL_ORDER.length; mask++) {
+    const show = CANONICAL_ORDER.filter((_, i) => mask & (1 << i));
+    assert.deepStrictEqual(badgeKeys(all, show, []), show);
+  }
+});
+
+test('badges survive a gap in readings but not a limit that is gone', () => {
+  const show = ['session', 'weekly'];
+  assert.deepStrictEqual(badgeKeys([], show, show), show);
+  assert.deepStrictEqual(badgeKeys([], show, []), []);
+  assert.deepStrictEqual(badgeKeys([], ['weekly'], show), ['weekly']);
+  assert.deepStrictEqual(badgeKeys(reading('session'), show, show), ['session']);
+});
+
 console.log('oauth');
 
 // fetcher.js requires 'electron', which does not exist under plain node. Serve
@@ -302,7 +342,9 @@ console.log('oauth');
 // version hardcoded /tmp, which on Windows resolves to a D:\tmp that is not
 // there, and the whole suite died on the CI runner.
 const Module = require('module');
+const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'cum-test-'));
 const electronStub = {
+  app: { getPath: () => userData },
   BrowserWindow: class {},
   session: { fromPartition: () => ({ getUserAgent: () => 'Chrome/128' }) },
   shell: { openExternal() {} },
@@ -312,6 +354,7 @@ Module._load = function (request, ...rest) {
   return request === 'electron' ? electronStub : _load.call(this, request, ...rest);
 };
 const { hostAllowed, rankOrgs } = require('../src/main/fetcher');
+const { Store } = require('../src/main/store');
 Module._load = _load;
 
 test('Google OAuth popups are allowed to open in-app', () => {
@@ -406,5 +449,37 @@ test('hasUsageData agrees with the meters the UI shows', () => {
   assert.strictEqual(hasUsageData({ five_hour: null, seven_day: null, limits: [] }), false);
   assert.strictEqual(hasUsageData(null), false);
 });
+
+console.log('\nsettings');
+
+const openStore = (config) => {
+  fs.writeFileSync(path.join(userData, 'config.json'), JSON.stringify(config));
+  return new Store();
+};
+const V3 = {
+  settingsVersion: 3, orgUuid: 'team-1', orgName: 'Acme Inc', orgPinnedByUser: true,
+  startAtLogin: false, firstRunDone: true, pollSeconds: 60,
+};
+
+test('single mode migrates to one badge and leaves other settings alone', () => {
+  const { data } = openStore({ ...V3, windowsTrayMode: 'single', show: ['weekly', 'fable'] });
+  assert.deepStrictEqual(data.show, ['weekly']);
+  assert.ok(!('windowsTrayMode' in data));
+  for (const key of Object.keys(V3).filter((k) => k !== 'settingsVersion')) {
+    assert.strictEqual(data[key], V3[key], key);
+  }
+});
+
+test('per-meter mode keeps every badge that was ticked', () => {
+  const show = ['session', 'weekly', 'weekly_opus', 'fable'];
+  assert.deepStrictEqual(openStore({ ...V3, windowsTrayMode: 'per-meter', show }).data.show, show);
+});
+
+test('turning every badge off survives a restart', () => {
+  openStore({ ...V3, windowsTrayMode: 'single', show: ['weekly'] }).set('show', []);
+  assert.deepStrictEqual(new Store().get('show'), []);
+});
+
+fs.rmSync(userData, { recursive: true, force: true });
 
 console.log(`\n${passed} passed`);

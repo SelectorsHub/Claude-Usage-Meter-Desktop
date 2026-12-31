@@ -76,7 +76,7 @@ Windows has no text API for the notification area — an app gets a small image
 and a tooltip, and that is the whole contract. So the numbers ARE the icons:
 `src/main/trayicon.js` draws them into a raw BGRA bitmap by hand (no canvas in
 the main process, no image library, no 300 pre-rendered PNGs) and each shown
-meter gets its own tray entry, so three badges sit side by side.
+meter gets its own tray entry, so the badges sit side by side.
 
 Two digits is the ceiling. The notification area renders at 16 logical pixels
 whatever the DPI, so `S42` would be mush — the letter lives in the tooltip
@@ -84,9 +84,14 @@ instead, and 100%+ shows as `!!`. Badges are filled with the severity colour and
 the digits are white, because the taskbar can be light or dark and an outlined
 icon would vanish for half of users.
 
-**Display → Taskbar badges** switches between one badge per meter and a single
-badge for whichever meter is closest to its limit. The single badge is clearer,
-since badges carry no letters; the three-badge view is closer to macOS.
+**Display → Usage indicators** turns each badge on or off. With all of them off,
+only the main icon is left.
+
+Windows puts every new tray icon in the overflow (the `^` flyout) after a short
+preview, and only the user can move it out. Drag a badge onto the taskbar, or use
+**Usage indicators → Always show on taskbar** to open the Windows setting. Each
+badge has a fixed ID, so that choice survives restarts, sign-ins and turning the
+badge off and on. Installing to a different folder resets it.
 
 
 ## Architecture
